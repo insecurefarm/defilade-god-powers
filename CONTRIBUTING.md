@@ -13,7 +13,9 @@ For targeting issues, mention fog of war, the selected power and whether the cur
 | File | Responsibility |
 | --- | --- |
 | [main.gd](mods/defilade_god_power/main.gd) | Power settings, input, solo checks, targeting and battle actions |
-| [panel.gd](mods/defilade_god_power/panel.gd) | Movable panel, selection, cooldown and reticle |
+| [panel.gd](mods/defilade_god_power/panel.gd) | Movable panel, selection, input hints and reticle |
+| [missile.gd](mods/defilade_god_power/missile.gd) | Conventional projectile models, flight and exhaust |
+| [settings.cfg](mods/defilade_god_power/settings.cfg) | Default controls, repeat interval and nuclear delivery |
 | [structures.gd](mods/defilade_god_power/structures.gd) | Roof and wall intersections, interior hits and building damage |
 | [mod.json](mods/defilade_god_power/mod.json) | DefiladeSE manifest, entry point and battle process |
 
@@ -25,9 +27,10 @@ Run these PowerShell commands from the repository root. The tests were last run 
 $godot = 'Godot_v4.7.1-stable_mono_win64_console.exe'
 & $godot --headless --path . --script res://tests/test_buildings.gd
 & $godot --headless --path . --script res://tests/test_blast.gd
+& $godot --headless --path . --script res://tests/test_delivery.gd
 ```
 
-These two tests use mock game objects. They exercise building hits, blast effects, nuke inventory, fog targeting, map boundaries and interrupted barrages.
+These three tests use mock game objects. They exercise building hits, blast effects, nuke inventory and delivery, fog targeting, map boundaries, interrupted barrages and hold-to-fire. Keep the default settings in the mod folder. The delivery test loads [hold.cfg](tests/hold.cfg) for its hold-mode checks.
 
 For the loader test, point `$core` at your installed DefiladeSE folder containing `DefiladeSE.gd` and `DefiladeAPI.gd`. It loads those scripts into a simulated battle and checks the panel, input, multiplayer lockout and reload behavior.
 
@@ -51,8 +54,9 @@ For panel changes, you can render the menu after packaging. Run `& $godot --path
 Install the ZIP using the [manual installation steps](README.md#install). For gameplay changes, try the relevant cases in a fresh solo battle.
 
 - **Targeting** — In Frontline, strike a point hidden by fog. Check that a target beyond the border is rejected and a roof inside the border is still hittable.
-- **Controls** — Press F7, drag the panel, select a power and fire twice with a cooldown between shots. Right-click to disarm and close the panel with ×.
-- **Battle actions** — Confirm a barrage stops when the battle ends. Verify that Tactical Nuke calls the native strike once and leaves the original supply count intact.
+- **Controls** — Press F7, drag the panel and fire twice in quick succession. Try hold mode and check that releasing the button stops new shots. Right-click to disarm and close the panel with ×.
+- **Battle actions** — Check that conventional blasts wait for impact and a barrage stops when the battle ends. Verify that Tactical Nuke launches once per click, even in hold mode, and preserves the original supply count.
+- **Nuclear flight** — Try a large map at normal and wide zoom. Watch for a distant launch, no countdown and an airburst after the configured flight time. Check that another launch works after the burst. Try `flight_seconds=0` to check the original delivery.
 
 ## Before opening a pull request
 

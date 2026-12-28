@@ -1,5 +1,7 @@
 extends SceneTree
 
+## v0.5.0 regression contract. Delayed arrivals and click-by-default settings are tested here.
+
 ## Small, dependency-free contract test for the God Power mod.
 ## It uses the same public DefiladeSE methods that the mod receives in-game.
 
@@ -119,6 +121,9 @@ class FakeAPI extends RefCounted:
 	func load_script(name: String) -> GDScript:
 		return load("res://mods/defilade_god_power/" + name)
 
+	func resolve_path(name: String) -> String:
+		return "res://mods/defilade_god_power/" + name
+
 	func register_quick_button(id: String, _title: String, _key: String, callback: Callable, _order: int) -> void:
 		quick[id] = callback
 
@@ -188,6 +193,10 @@ func _select(key: String) -> void:
 
 
 func _run() -> void:
+	var settings := ConfigFile.new()
+	_check(settings.load("res://mods/defilade_god_power/settings.cfg") == OK, "Missing settings.cfg")
+	_check(str(settings.get_value("controls", "activation", "")) == "click", "Click should be the default activation")
+	_check(float(settings.get_value("nuke", "flight_seconds", 0.0)) >= 5.0, "Nuke flight setting should be configurable")
 	create_timer(15.0).timeout.connect(func(): quit(1))
 	root.size = Vector2i(1280, 720)
 	root.add_child(game)
@@ -237,7 +246,8 @@ func _run() -> void:
 
 	_click()
 	_click()
-	_check(game.explosions.size() == 1 and game.blasts.size() == 1, "Huge shot or cooldown failed")
+	await create_timer(0.55).timeout
+	_check(game.explosions.size() == 2 and game.blasts.size() == 2, "Rapid clicks did not produce two delayed Huge impacts")
 	if game.blasts.is_empty() or game.explosions.is_empty():
 		for failure in _failures:
 			print("FAIL " + str(failure))
@@ -247,23 +257,21 @@ func _run() -> void:
 	_check(game.blasts[0].at.is_equal_approx(expected_target), "Target missed the clicked point")
 	_check(game.explosions[0].size == 6.0 and game.blasts[0].radius == 75.0 and
 			game.blasts[0].lethal == 27.0 and game.blasts[0].max_damage == 800, "Huge Blast scale mismatch")
-	# Cooldowns use elapsed wall time, which can differ from simulated
-	# frame time during headless engine startup.
-	while Time.get_ticks_msec() <= mod._ready_at_ms:
-		await process_frame
 	api.camera.position.x += 10
 	_click()
-	_check(game.blasts.size() == 2 and game.blasts[1].at.is_equal_approx(expected_target + Vector3(10, 0, 0)),
+	await create_timer(0.55).timeout
+	_check(game.blasts.size() == 3 and game.blasts[2].at.is_equal_approx(expected_target + Vector3(10, 0, 0)),
 			"Second click did not follow camera")
 	_click(POINT, MOUSE_BUTTON_RIGHT)
 	await create_timer(0.55).timeout
 	_click()
-	_check(panel.visible and game.blasts.size() == 2, "Right click should cancel aim and keep panel open")
+	_check(panel.visible and game.blasts.size() == 3, "Right click should cancel aim and keep panel open")
 
 	for test in [["Precision", 18, 0.4], ["Concussive", 32, 0.55], ["Shrapnel", 20, 0.55], ["Mega", 135, 1.55]]:
 		var before := game.blasts.size()
 		_select(test[0])
 		_click()
+		await create_timer(test[2]).timeout
 		_check(game.blasts.size() == before + 1 and game.explosions.size() == before + 1,
 				"Expected one impact per click for " + str(test[0]))
 		var hit: Dictionary = game.blasts.back()
@@ -276,11 +284,13 @@ func _run() -> void:
 				_check(hit.steel and fx.frag_seed >= 0 and not fx.ground_shock, "Missing fragment flags")
 			else:
 				_check(not hit.steel and fx.ground_shock, "Missing concussion flags")
-		await create_timer(test[2]).timeout
 
 	_select("Barrage")
 	var start := game.blasts.size()
 	_click()
+	var first_deadline := Time.get_ticks_msec() + 1000
+	while game.blasts.size() == start and Time.get_ticks_msec() < first_deadline:
+		await process_frame
 	_check(game.blasts.size() == start + 1, "Barrage is not staggered")
 	await create_timer(1.15).timeout
 	_check(game.blasts.size() == start + 5 and game.explosions.size() == start + 5, "Barrage did not hit five times")
@@ -293,10 +303,10 @@ func _run() -> void:
 	api.online = true
 	_click()
 	await create_timer(0.85).timeout
-	_check(game.blasts.size() == start + 6, "A queued barrage entered multiplayer")
+	_check(game.blasts.size() == start + 5, "A queued barrage entered multiplayer")
 	_check(not panel.visible and api.quick.is_empty(), "Online controls still active")
 	api.battle_actions["blast"].call({"at": Vector3.ZERO, "team": 0, "power": "Huge"})
-	_check(game.blasts.size() == start + 6, "Online battle callback was not blocked")
+	_check(game.blasts.size() == start + 5, "Online battle callback was not blocked")
 	api.battle_actions["blast"].call({"at": Vector3.ZERO, "team": 0, "power": "Nuke"})
 	_check(game.strikes.is_empty() and game.supply.inventory == [0, 2], "Online nuke request leaked")
 
@@ -311,7 +321,7 @@ func _run() -> void:
 	api.in_match = true
 	api.emit_event("match_started", game)
 	await create_timer(0.85).timeout
-	_check(game.blasts.size() == start + 7, "A queued barrage crossed a battle boundary")
+	_check(game.blasts.size() == start + 5, "A queued barrage crossed a battle boundary")
 	_check(not panel.visible, "Panel was still open in a new match")
 	api.quick["menu"].call()
 	await process_frame
@@ -328,8 +338,8 @@ func _run() -> void:
 	var before_strikes := game.blasts.size()
 	_click()
 	_click()
-	_check(game.strikes.size() == 1, "Expected one native call and a cooldown")
-	if game.strikes.size() == 1:
+	_check(game.strikes.size() == 2, "Expected two native calls without a cooldown")
+	if game.strikes.size() >= 1:
 		var call_args: Array = game.strikes[0]
 		_check(call_args[0] == 0 and call_args[1].is_equal_approx(target), "Nuke missed its team or target")
 		_check(call_args[2] == Vector3.LEFT and mod._valid_target(game, call_args[3]),
@@ -338,15 +348,15 @@ func _run() -> void:
 	api.camera.position.x += 1160.0
 	var request := {"power": "Nuke", "at": Vector3.ZERO, "team": 1}
 	api.battle_actions["blast"].call(request)
-	_check(game.strikes.size() == 2 and game.supply.inventory == [0, 2], "Spent team stock")
+	_check(game.strikes.size() == 3 and game.supply.inventory == [0, 2], "Spent team stock")
 	game.accept = false
 	request.team = 0
 	api.battle_actions["blast"].call(request)
-	_check(game.strikes.size() == 3 and game.supply.inventory == [0, 2], "Declined strike left free stock")
+	_check(game.strikes.size() == 4 and game.supply.inventory == [0, 2], "Declined strike left free stock")
 	game.accept = true
 	game.supply = null
 	api.battle_actions["blast"].call(request)
-	_check(game.strikes.size() == 4, "No-supply mode never requested a native nuke")
+	_check(game.strikes.size() == 5, "No-supply mode never requested a native nuke")
 	_check(game.blasts.size() == before_strikes and game.explosions.size() == before_strikes,
 		"Nuke request also produced a regular blast")
 	# A slanted click over the border should hit the hidden roof, not the ground beyond it.
@@ -363,10 +373,11 @@ func _run() -> void:
 	var action = api.battle_actions["blast"]
 	api.battle_actions.erase("blast")
 	_click(center)
-	_check(api.messages.back().contains("Strike unavailable") and mod._ready_at_ms == 0,
-		"Failed dispatch should have its own message and no cooldown")
+	_check(api.messages.back().contains("Strike unavailable"),
+		"Failed dispatch should have its own message")
 	api.battle_actions["blast"] = action
 	_click(center)
+	await create_timer(0.4).timeout
 	_check(game.blasts.size() == before_strikes + 1 and game.blasts.back().at.y > 6.0 and
 			absf(game.blasts.back().at.z + 1113.0) < 0.7, "Missed the roof at the border")
 	_check(game.command.calls == 0, "Power targeting asked about line of sight")
@@ -380,5 +391,5 @@ func _run() -> void:
 	for failure in _failures:
 		print("FAIL " + str(failure))
 	if _failures.is_empty():
-		print("PASS fogged battlefield, bounds, six blasts, native nuke targeting, inventory, repeat, cancel, guards and interrupted barrages")
+		print("PASS settings, delayed impacts, rapid clicks, fogged battlefield, bounds, native nuke targeting, inventory, cancel, guards and interrupted barrages")
 	quit(0 if _failures.is_empty() else 1)

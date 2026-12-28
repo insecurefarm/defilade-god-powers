@@ -10,7 +10,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $target = Join-Path $PSScriptRoot 'dist'
 [void][System.IO.Directory]::CreateDirectory($target)
 $archive = Join-Path $target "God-Powers-$($manifest.version).zip"
-$files = @('mod.json', 'main.gd', 'panel.gd', 'structures.gd', 'README.txt')
+$files = @('mod.json', 'main.gd', 'panel.gd', 'structures.gd', 'missile.gd', 'settings.cfg', 'README.txt', 'LICENSE')
 $buffer = [System.IO.MemoryStream]::new()
 try {
     $zip = [System.IO.Compression.ZipArchive]::new($buffer, [System.IO.Compression.ZipArchiveMode]::Create, $true)

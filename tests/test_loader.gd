@@ -199,7 +199,7 @@ func _run() -> void:
 	_game.camera.rotation.x = -PI / 2.0
 	# Fog-of-war is intentionally hiding every point. The mod must use the
 	# playable arena bounds, so valid clicks remain castable while off-map
-	# clicks are rejected before a cooldown is started.
+	# clicks are rejected while rapid clicks remain available.
 	_game.command.valid_target = false
 	_game.net_game._in_net_match = true
 	_game.net_game._solo_started = true
@@ -258,17 +258,20 @@ func _run() -> void:
 	for edge in [-1125.0, 1125.0]:
 		_game.camera.position.x = edge
 		await _push_world_click(inside)
-		if _game.fx or _game.blasts or mod_instance._ready_at_ms != 0:
-			_fail("Off-map click triggered a blast or cooldown")
+		if _game.fx or _game.blasts:
+			_fail("Off-map click triggered a blast")
 	_game.camera.position = home
 	await _push_world_click(inside)
-	if _game.fx != 1 or _game.blasts != 1 or _game.nukes != 0 or not _game.last_hit.is_equal_approx(expected_target):
-		_fail("Huge Blast missed hidden ground")
+	await _push_world_click(inside)
+	# Impact follows the quick projectile flight. Two immediate clicks must both
+	# be accepted without a cooldown gate.
 	await create_timer(0.65).timeout
+	if _game.fx != 2 or _game.blasts != 2 or _game.nukes != 0 or not _game.last_hit.is_equal_approx(expected_target):
+		_fail("Rapid Huge Blasts missed hidden ground or were cooldown-gated")
 
 	await _push_mouse(nuke)
 	await _push_world_click(inside)
-	if _game.nukes != 1 or _game.fx != 1 or _game.blasts != 1:
+	if _game.nukes != 1 or _game.fx != 2 or _game.blasts != 2:
 		_fail("Tactical Nuke did not call native call_nuke")
 	var call: Dictionary = _game.last_nuke
 	if int(call.get("team", -1)) != _game.player_team or not call.get("at", Vector3.INF).is_equal_approx(expected_target):

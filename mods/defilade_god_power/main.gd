@@ -5,39 +5,41 @@ extends Node
 const POWERS := {
 	"Precision": {
 		"title": "Precision Blast", "color": "8acfff", "radius": 18.0, "lethal": 6.5, "breach": 3.0,
-		"damage": 290.0, "armour": 175.0, "fling": 1.0, "fx": 2.1, "delay": 350,
+		"damage": 290.0, "armour": 175.0, "fling": 1.0, "fx": 2.1, "flight": 0.24,
 		"tip": "A focused strike that can breach a wall."
 	},
 	"Huge": {
 		"title": "Huge Blast", "color": "ffbb60", "radius": 75.0, "lethal": 27.0, "breach": 13.0,
-		"damage": 800.0, "armour": 450.0, "fling": 2.0, "fx": 6.0, "delay": 500,
+		"damage": 800.0, "armour": 450.0, "fling": 2.0, "fx": 6.0, "flight": 0.39,
 		"tip": "Bring down a house or tear through an apartment block."
 	},
 	"Barrage": {
 		"title": "Barrage", "color": "f3d68a", "radius": 30.0, "lethal": 10.0, "breach": 5.5,
-		"damage": 320.0, "armour": 160.0, "fling": 1.2, "fx": 2.8, "delay": 1100,
+		"damage": 320.0, "armour": 160.0, "fling": 1.2, "fx": 2.8, "flight": 0.23,
 		"tip": "Five hits, starting at the cursor and spreading around it."
 	},
 	"Mega": {
 		"title": "Mega Blast", "color": "ff8669", "radius": 135.0, "lethal": 50.0, "breach": 24.0,
-		"damage": 1300.0, "armour": 800.0, "fling": 2.7, "fx": 9.5, "delay": 1500,
+		"damage": 1300.0, "armour": 800.0, "fling": 2.7, "fx": 9.5, "flight": 0.52,
 		"tip": "Maximum structural damage. Keep friendlies well clear."
 	},
 	"Concussive": {
 		"title": "Concussive Blast", "color": "76dece", "radius": 32.0, "lethal": 0.0,
-		"damage": 25.0, "armour": 0.0, "fling": 1.8, "fx": 2.2, "delay": 500,
+		"damage": 25.0, "armour": 0.0, "fling": 1.8, "fx": 2.2, "flight": 0.30,
 		"tip": "Wide shock wave with light injury damage. Can kill wounded units."
 	},
 	"Shrapnel": {
 		"title": "Shrapnel Blast", "color": "ceadff", "radius": 20.0, "lethal": 0.0,
-		"damage": 55.0, "armour": 0.0, "fling": 0.6, "fx": 1.55, "delay": 500,
+		"damage": 55.0, "armour": 0.0, "fling": 0.6, "fx": 1.55, "flight": 0.26,
 		"tip": "Shorter range, stronger injuries. Can kill wounded units."
 	},
 	"Nuke": {
-		"title": "Tactical Nuke", "color": "ffce4c", "delay": 2000,
-		"tip": "Call the sandbox nuclear strike at the cursor. The game controls delivery and detonation."
+		"title": "Tactical Nuke", "color": "ffce4c",
+		"tip": "Click once for a nuclear strike. Flight time is set in settings.cfg."
 	}
 }
+const BARRAGE_SPACING := 0.10
+const NUKE_SCRIPT := "res://scripts/weapons/nuke_strike.gd"
 const FOLLOW_UPS := [
 	Vector3(-16, 0, -9), Vector3(13, 0, 15), Vector3(-12, 0, 18), Vector3(19, 0, -12)
 ]
@@ -45,9 +47,17 @@ const FOLLOW_UPS := [
 var _api
 var _ui
 var _structures
-var _ready_at_ms := 0
+var _missile
+var _effects: Node3D
 var _battle_id := 0
 var _captured := 0
+var _hold_to_fire := false
+var _repeat_ms := 150
+var _nuke_seconds := 7.0
+var _launch_distance := 220.0
+var _nuke_script
+var _incoming
+var _next_shot_ms := 0
 var _solo_controls := false
 var _check_after := 0
 
@@ -61,10 +71,18 @@ func _mod_init(api) -> void:
 		_api.log_warn("Missing building targeting. Reinstall the entire defilade_god_power folder.")
 		return
 	_structures = targeting.new()
+	_load_settings()
+	if _nuke_seconds > 0.0 and ResourceLoader.exists(NUKE_SCRIPT):
+		var native = load(NUKE_SCRIPT)
+		if native != null and native.get_script_constant_map().get("Delivery", {}).has("MISSILE"):
+			_nuke_script = native
 	_api.register_battle_action("blast", _detonate)
 	_api.on("match_ended", _end_match)
 	if _api.where() == "battle":
 		return
+	_missile = _api.load_script("missile.gd")
+	if _missile == null:
+		_api.log_warn("Missing missile.gd. Blasts will land without a projectile.")
 	var script = _api.load_script("panel.gd")
 	if script == null:
 		_api.log_warn("Missing power panel. Reinstall the entire defilade_god_power folder.")
@@ -72,23 +90,68 @@ func _mod_init(api) -> void:
 	_ui = script.new()
 	_ui.name = "GodPowerUI"
 	add_child(_ui)
-	_ui.setup(POWERS)
+	_ui.setup(POWERS, _hold_to_fire)
 	_api.on("match_started", _show_hint)
 	_sync_controls()
 	set_process(true)
 	_api.log_info("God Powers ready. Open with F7 or the Mods dock.")
 
 
+func _load_settings() -> void:
+	var config := ConfigFile.new()
+	if config.load(_api.resolve_path("settings.cfg")) != OK:
+		_api.log_warn("Cannot read settings.cfg. Using click to fire.")
+		return
+	var mode := str(config.get_value("controls", "activation", "click")).strip_edges().to_lower()
+	_hold_to_fire = mode == "hold"
+	if mode != "click" and not _hold_to_fire:
+		_api.log_warn("Unknown activation in settings.cfg. Using click to fire.")
+	var interval = config.get_value("controls", "repeat_ms", 150)
+	if interval is int:
+		_repeat_ms = clampi(interval, 50, 2000)
+	var flight = config.get_value("nuke", "flight_seconds", 7.0)
+	if (flight is float or flight is int) and is_finite(flight):
+		_nuke_seconds = 0.0 if flight == 0 else clampf(flight, 5.0, 10.0)
+	var distance = config.get_value("nuke", "launch_distance", 220.0)
+	if (distance is float or distance is int) and is_finite(distance) and distance > 0:
+		_launch_distance = distance
+
+
 func _show_hint(_game) -> void:
 	_sync_controls()
 	if _solo_controls:
-		_api.notify("F7 opens God Powers. Pick a power, then click the map.", "info", 4.0)
+		var action := "hold to repeat" if _hold_to_fire else "click to fire"
+		_api.notify("F7 opens God Powers. Pick a power, then %s." % action, "info", 4.0)
 
 
 func _process(_delta: float) -> void:
 	# A lobby or host can change network state without replacing Main.
 	if Time.get_ticks_msec() >= _check_after:
 		_sync_controls()
+	if _hold_to_fire:
+		_repeat_fire()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_captured = 0
+
+
+func _repeat_fire() -> void:
+	if not _hold_to_fire or _captured != MOUSE_BUTTON_LEFT:
+		return
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or get_tree().paused:
+		_captured = 0
+		return
+	if Time.get_ticks_msec() < _next_shot_ms or not _solo_controls:
+		return
+	if not _ui.panel.visible or _ui.selected.is_empty() or _ui.selected == "Nuke":
+		return
+	var pixel := get_viewport().get_mouse_position()
+	if _over_ui(pixel) or not _solo_match(_api.get_game()):
+		return
+	_next_shot_ms = Time.get_ticks_msec() + _repeat_ms
+	_fire(_ui.selected, pixel, true)
 
 
 func _sync_controls() -> void:
@@ -106,8 +169,11 @@ func _sync_controls() -> void:
 
 func _end_match(_game = null) -> void:
 	_battle_id += 1
-	_ready_at_ms = 0
 	_captured = 0
+	_incoming = null
+	if is_instance_valid(_effects):
+		_effects.queue_free()
+		_effects = null
 	set_process_input(false)
 	if _solo_controls:
 		_solo_controls = false
@@ -141,6 +207,7 @@ func _toggle_menu() -> void:
 	if not _solo_match(_api.get_game()):
 		_end_match()
 	elif _ui.panel.visible:
+		_captured = 0
 		_ui.close_panel()
 	elif not get_tree().paused:
 		_ui.open_panel()
@@ -200,15 +267,15 @@ func _input(event: InputEvent) -> void:
 	if event.button_index == MOUSE_BUTTON_RIGHT:
 		_ui.select_power("")
 	else:
+		_next_shot_ms = Time.get_ticks_msec() + _repeat_ms
 		_fire(_ui.selected, event.position)
 
 
-func _fire(power: String, pixel: Vector2) -> void:
-	var now := Time.get_ticks_msec()
-	if now < _ready_at_ms:
-		return
+func _fire(power: String, pixel: Vector2, repeat := false) -> void:
 	var ray := _cursor_ray(pixel)
 	if ray.is_empty():
+		if repeat:
+			return
 		_api.notify("Aim the camera at the battlefield.", "warn", 1.5)
 		_api.log_warn("No ground under cursor %s (%s)." % [pixel, _api.where()])
 		return
@@ -217,15 +284,17 @@ func _fire(power: String, pixel: Vector2) -> void:
 		# A roof near the border can be inside even if the ground behind it isn't.
 		var hit: Dictionary = _structures.pick(game.get("arena"), ray.origin, ray.at)
 		if hit.is_empty() or not _valid_target(game, hit.at):
-			_target_warning(game, ray.at)
+			if not repeat:
+				_target_warning(game, ray.at)
 			return
 	ray["team"] = _api.get_player_team()
 	ray["power"] = power
 	if _api.in_battle("blast", ray):
-		var delay: int = POWERS[power].delay
-		_ready_at_ms = now + delay
-		_ui.start_cooldown(_ready_at_ms, delay)
-	else:
+		# Normally the registered action handles both the model and damage.
+		# SoloSplit renders here while the battle process runs its own timer.
+		if _api.where() == "window" and power != "Nuke":
+			_deliver(ray, true)
+	elif not repeat:
 		_api.log_warn("DefiladeSE rejected %s at %s (%s)." % [power, ray.at, _api.where()])
 		_api.notify("Strike unavailable. Check F9 and restart the solo battle.", "warn", 3.0)
 
@@ -271,6 +340,10 @@ func _cursor_ray(pixel: Vector2) -> Dictionary:
 
 
 func _detonate(values: Dictionary) -> void:
+	_deliver(values, false)
+
+
+func _deliver(values: Dictionary, visual_only: bool) -> void:
 	var game = _api.get_game()
 	var power: String = values.get("power", "")
 	var ground: Vector3 = values.get("at", Vector3.INF)
@@ -284,51 +357,116 @@ func _detonate(values: Dictionary) -> void:
 		_target_warning(game, foot)
 		return
 	if power == "Nuke":
+		if visual_only:
+			return
 		var accepted := _call_nuke(game, foot, int(values.get("team", _api.get_player_team())))
 		var message := "Tactical nuke inbound." if accepted else "Defilade declined the nuclear strike. Check for an active strike."
 		if _api.where() != "battle":
 			_api.notify(message, "info" if accepted else "warn", 2.5)
 		_api.log_info("%s Target %s" % [message, foot])
 		return
-	if not game.has_method("on_explosion") or not game.has_method("apply_blast"):
+	if not visual_only and (not game.has_method("on_explosion") or not game.has_method("apply_blast")):
 		_api.log_warn("This version of Defilade does not expose both explosion methods.")
 		return
 	var team: int = values["team"]
-	var battle := _battle_id
-	_impact(game, power, at, team, hit)
-	_api.log_info("%s at %s, building %d" % [POWERS[power].title, str(at), hit.get("index", -1)])
+	_land(game, power, at, team, visual_only)
 	if power != "Barrage":
 		return
+	var battle := _battle_id
 	for offset in FOLLOW_UPS:
-		await get_tree().create_timer(0.17, false).timeout
+		await get_tree().create_timer(BARRAGE_SPACING, false).timeout
 		if battle != _battle_id or not _can_fire(game) or game != _api.get_game():
 			return
 		var next: Vector3 = foot + offset
 		if _valid_target(game, next):
-			var next_hit: Dictionary = _structures.pick(game.get("arena"), next + Vector3.UP * 200.0, next)
-			_impact(game, power, next_hit.get("at", next), team, next_hit)
+			var surface: Dictionary = _structures.pick(game.get("arena"), next + Vector3.UP * 200.0, next)
+			_land(game, power, surface.get("at", next), team, visual_only)
 
 
-# Ask Defilade for the sandbox strike. Its delivery, timer and damage all
-# belong to the native strike. A failed request must never set off a blast.
+func _land(game, power: String, at: Vector3, team: int, visual_only: bool) -> void:
+	var battle := _battle_id
+	var seconds: float = POWERS[power].flight
+	var camera: Camera3D = _api.get_camera() if _missile != null else null
+	if is_instance_valid(camera) and camera.is_inside_tree():
+		if not is_instance_valid(_effects):
+			_effects = Node3D.new()
+			_effects.name = "GodPowerProjectiles"
+			_effects.process_mode = Node.PROCESS_MODE_PAUSABLE
+			camera.get_viewport().add_child(_effects)
+		var bomb = _missile.new()
+		_effects.add_child(bomb)
+		# One clock controls the visible nose reaching the target and the blast.
+		await bomb.drop(at, power, seconds, camera)
+	else:
+		await get_tree().create_timer(seconds, false).timeout
+	if visual_only or battle != _battle_id or not _can_fire(game) or game != _api.get_game():
+		return
+	# A roof may have collapsed during flight. Keep the chosen X/Z fixed
+	# instead of following the old camera ray to a different street.
+	var ground := Vector3(at.x, 0.0, at.z)
+	var hit := {}
+	if at.y > ground.y:
+		hit = _structures.pick(game.get("arena"), at + Vector3.UP * 0.05, ground)
+		if hit.is_empty():
+			at = ground
+		else:
+			at.y = minf(at.y, hit.at.y)
+			hit.at = at
+	if not _valid_target(game, at):
+		return
+	_impact(game, power, at, team, hit)
+
+
+# Always use Defilade's nuclear effect. Only the newly created missile and
+# strike share the shorter timer. Leave ordinary silo and bomber orders alone.
 func _call_nuke(game, target: Vector3, team: int) -> bool:
-	if not game.has_method("call_nuke"):
-		_api.log_warn("Defilade does not expose call_nuke in this version.")
-		return false
+	var fast: bool = _nuke_script != null and _nuke_seconds > 0.0 and game.has_method("spawn_nuke")
 	# Pick an approach inside the play area, including near an edge. Keep
 	# the clicked target fixed even if the approach has to change.
 	var heading := Vector3.ZERO
 	var start := Vector3.INF
-	var approach := minf(40.0, _map_half(game))
+	var approach := minf(_launch_distance if fast else 40.0, _map_half(game))
 	if approach <= 0.0:
 		return false
-	for direction in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+	# The nuclear camera leaves more room behind the target than in front.
+	# Prefer the far right of the view so the launch clears the powers panel.
+	var directions := [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]
+	if fast and _api.where() != "battle":
+		var camera: Camera3D = _api.get_camera()
+		if is_instance_valid(camera) and camera.is_inside_tree():
+			var right := camera.global_basis.x.slide(Vector3.UP).normalized()
+			var near_side := right.cross(Vector3.UP)
+			directions.push_front((near_side * 0.65 + right).normalized())
+			directions.push_front((near_side * 0.65 - right).normalized())
+	for direction in directions:
 		var candidate: Vector3 = target - direction * approach
 		if _valid_target(game, candidate):
 			heading = direction
 			start = candidate
 			break
 	if not start.is_finite():
+		return false
+	if fast:
+		# current() can still point to an older mushroom cloud.
+		for current in [_incoming, _nuke_script.current()]:
+			if is_instance_valid(current) and not current.burst and not current.done and not current.aborted:
+				return false
+		var delivery: int = _nuke_script.Delivery.MISSILE
+		# A released missile has no silo countdown or bomber release wait.
+		# Use the game's factory so it owns cleanup, camera, sound and damage.
+		var plan := [0.0, start, Vector3.ZERO, 0.0]
+		var strike = game.call("spawn_nuke", team, target, randi_range(1, 2147483646),
+			0.0, true, heading, plan, delivery, start)
+		if not is_instance_valid(strike):
+			return false
+		_incoming = strike
+		_time_missile(strike)
+		_hide_impact_timer(game, strike)
+		return true
+
+	# Older game builds and players opting out use the stock call.
+	if not game.has_method("call_nuke"):
+		_api.log_warn("Defilade does not expose call_nuke in this version.")
 		return false
 
 	# Some modes require a ready nuke. Lend one for this call only, then
@@ -348,6 +486,45 @@ func _call_nuke(game, target: Vector3, team: int) -> bool:
 		elif before == 0 and after == 1:
 			supply.call("take_nuke", team)
 	return accepted
+
+
+func _time_missile(strike) -> void:
+	strike.t_release = 0.0
+	strike.released_at = 0.0
+	strike.t_burst = _nuke_seconds
+	var missile = strike.get("_missile")
+	if is_instance_valid(missile):
+		missile.t_fly = _nuke_seconds
+		if _missile != null and missile is Node3D and not is_instance_valid(missile.get("_mesh")):
+			var holder = missile.get("_holder")
+			if is_instance_valid(holder):
+				var casing = _missile.new()
+				holder.add_child(casing)
+				casing.fit_booster(missile, holder)
+	elif strike is Node and not strike.is_node_ready():
+		# A deferred arena creates its visual missile during _ready().
+		strike.ready.connect(_time_missile.bind(strike), CONNECT_ONE_SHOT)
+
+
+# Defilade adds the HUD plate on its next UI tick. Never hide the clock
+# itself, which also displays other teams' attacks and ordinary silo orders.
+func _hide_impact_timer(game, strike) -> void:
+	var command = game.get("command")
+	if not is_instance_valid(command):
+		return
+	var clock = command.get("_nuke_clock")
+	if not is_instance_valid(clock):
+		return
+	var key := "strike" + str(strike.seed_v)
+	while is_instance_valid(clock) and is_instance_valid(strike) and strike == _incoming and not strike.burst:
+		var plates = clock.get("_plates")
+		if not plates is Dictionary:
+			return
+		var plate = plates.get(key)
+		if is_instance_valid(plate) and plate is Control:
+			plate.self_modulate.a = 0.0
+			return
+		await get_tree().process_frame
 
 
 func _impact(game, power: String, at: Vector3, team: int, hit: Dictionary) -> void:

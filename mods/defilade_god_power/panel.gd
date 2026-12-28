@@ -11,16 +11,16 @@ var selected := ""
 var _powers: Dictionary
 var _buttons := {}
 var _hint := Label.new()
-var _meter := ColorRect.new()
+var _line := ColorRect.new()
 var _aim := Control.new()
 var _dragging := false
 var _grab := Vector2.ZERO
-var _ready_at := 0
-var _delay := 1
+var _hold_to_fire := false
 
 
-func setup(powers: Dictionary) -> void:
+func setup(powers: Dictionary, hold_to_fire: bool) -> void:
 	_powers = powers
+	_hold_to_fire = hold_to_fire
 	layer = 125
 	panel.name = "PowerPanel"
 	panel.hide()
@@ -38,12 +38,8 @@ func setup(powers: Dictionary) -> void:
 	_header(column)
 	for key in powers:
 		_power_button(column, key, powers[key])
-	var track := ColorRect.new()
-	track.color = Color("34414d")
-	track.custom_minimum_size.y = 2
-	column.add_child(track)
-	track.add_child(_meter)
-	_meter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_line.custom_minimum_size.y = 2
+	column.add_child(_line)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hint.add_theme_font_size_override("font_size", 12)
 	_hint.custom_minimum_size.y = 20
@@ -136,7 +132,7 @@ func _power_button(column: VBoxContainer, key: String, spec: Dictionary) -> void
 	var range_label := Label.new()
 	match key:
 		"Barrage": range_label.text = "5 hits"
-		"Nuke": range_label.text = "Sandbox"
+		"Nuke": range_label.text = "Single"
 		_: range_label.text = "%d m" % int(spec.radius)
 	range_label.add_theme_font_size_override("font_size", 12)
 	range_label.add_theme_color_override("font_color", accent)
@@ -231,28 +227,24 @@ func select_power(key: String) -> void:
 		_buttons[id].set_pressed_no_signal(id == key)
 	var armed := not key.is_empty()
 	var tint := Color(_powers[key].color) if armed else MUTED
-	_hint.text = "Click to fire   ·   Right-click to stop" if armed else "Select a power"
-	if key == "Nuke":
+	if not armed:
+		_hint.text = "Select a power"
+	elif key == "Nuke":
 		_hint.text = "Click to call · Right-click to cancel"
+	elif _hold_to_fire:
+		_hint.text = "Hold to repeat · Right-click to stop"
+	else:
+		_hint.text = "Click to fire · Right-click to stop"
 	_hint.add_theme_color_override("font_color", tint)
-	_meter.color = tint
-	_meter.visible = armed
+	_line.color = tint if armed else Color("34414d")
 	_aim.hide()
 	_aim.queue_redraw()
 	set_process(armed)
 
 
-func start_cooldown(until: int, delay: int) -> void:
-	_ready_at = until
-	_delay = delay
-
-
 func _process(_delta: float) -> void:
-	var left := _ready_at - Time.get_ticks_msec()
-	_meter.anchor_right = clampf(1.0 - float(left) / _delay, 0.0, 1.0)
 	_aim.position = get_viewport().get_mouse_position()
 	_aim.visible = not _dragging and not get_tree().paused and not get_parent()._over_ui(_aim.position)
-	_aim.modulate.a = 0.4 if left > 0 else 1.0
 
 
 func _draw_reticle() -> void:

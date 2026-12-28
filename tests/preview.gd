@@ -17,7 +17,7 @@ func _preview() -> void:
 	var script = load("res://mods/defilade_god_power/main.gd")
 	var ui = load("res://mods/defilade_god_power/panel.gd").new()
 	host.add_child(ui)
-	ui.setup(script.POWERS)
+	ui.setup(script.POWERS, false)
 	ui.open_panel()
 	ui.select_power("Nuke")
 	await process_frame
