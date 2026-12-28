@@ -1,0 +1,26 @@
+# Godot and local editor state
+.godot/
+.import/
+*.import
+*.gd.uid
+.serena/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Build outputs, private diagnostics and publishing drafts
+/dist/
+/archive/
+/tests/probe/
+/tests/inspect_*.gd
+/NEXUS.md
+/God-Powers-*-Prompt.txt
+*.zip
+*.log
+.env
+.env.*
+
+# Keep installed dependencies and other mods out of the repository
+/mods/*
+!/mods/defilade_god_power/

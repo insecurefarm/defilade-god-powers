@@ -1,0 +1,11 @@
+{
+  "id": "defilade_god_power",
+  "name": "God Powers",
+  "short_name": "God Powers",
+  "version": "0.4.0",
+  "description": "Requires DefiladeSE 1.3.0+ (API v4). F7 opens six blasts and the sandbox Tactical Nuke. Click the battlefield to strike, even in fog of war. Right-click to stop targeting. Solo only. Friendly fire applies.",
+  "priority": 120,
+  "entry": "main.gd",
+  "depends": [],
+  "battle_process": "one"
+}
