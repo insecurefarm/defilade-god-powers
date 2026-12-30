@@ -2,11 +2,13 @@
 
 [Download on Nexus Mods](https://www.nexusmods.com/defilade/mods/314) · [Changelog](CHANGELOG.md) · [Contribute](CONTRIBUTING.md) · [Report a bug](https://github.com/insecurefarm/defilade-god-powers/issues/new)
 
-<img align="right" width="274" src="docs/god-powers-menu.png" alt="God Powers panel with six conventional blasts and Tactical Nuke selected">
+<img align="right" width="274" src="docs/god-powers-menu.png" alt="F7 panel with nine powers including Arty Barrage and Warthog Gun Run">
 
-**God Powers** gives you seven strikes in a movable **F7** panel. Breach a wall, bring down a building or call in Defilade’s Sandbox tactical nuke. You can strike anywhere inside the battlefield, including ground hidden by fog of war. No construction, unit selection or supplies are required.
+**God Powers** gives you nine strikes in a movable **F7** panel. You can strike anywhere inside the battlefield, including ground hidden by fog of war. No construction, unit selection or supplies are required.
 
-**Single-player only.** The panel and hotkey switch off in multiplayer, including LAN and co-op. Version 0.5.0 was tested in solo RTS battles with Defilade v0.1.277 and DefiladeSE v1.3.2.
+**New in 0.6.0** · Drop three volleys of heavy artillery or send an A-10 Warthog on a cannon pass. Zoom out to follow the aircraft as it approaches from your team’s side.
+
+**Single-player only.** The panel and hotkey switch off in multiplayer, including LAN and co-op. All nine powers were tested in a solo RTS battle with Defilade v0.1.283 and DefiladeSE v1.3.2.
 
 ## Quick controls
 
@@ -31,12 +33,14 @@ Edit [`mods/defilade_god_power/settings.cfg`](mods/defilade_god_power/settings.c
 
 | Setting | Default | How to change it |
 | --- | --- | --- |
-| `activation` | `"click"` | Set to `"hold"` to keep firing at the cursor until you release the mouse button. |
+| `activation` | `"click"` | Set to `"hold"` to repeat any of the first six powers until you release the mouse button. |
 | `repeat_ms` | `150` | Set the interval between shots in hold mode from 50 to 2,000 milliseconds. Each Barrage fires a full salvo. |
 | `flight_seconds` | `7.0` | Choose 5 to 10 seconds of game time from click to airburst. Set to `0` for Defilade’s original delivery. |
 | `launch_distance` | `220.0` | Set the preferred distance in metres. Small maps can shorten the approach. |
 
-**Tactical Nuke always takes a separate click.** Zoom out to watch the missile climb from across the battlefield and dive toward the target. It launches immediately with no countdown. You can call another after the burst. Game builds without the required missile support use the original delivery.
+**Arty Barrage, Warthog Gun Run and Tactical Nuke each take one click per request**, even in hold mode. Closing the panel won’t recall a strike.
+
+The tactical missile launches immediately with no countdown. You can call another after the burst. Game builds without the required missile support use the original delivery.
 
 ## Powers
 
@@ -48,11 +52,13 @@ Edit [`mods/defilade_god_power/settings.cfg`](mods/defilade_god_power/settings.c
 | Mega Blast | Covers 135 m and can collapse sections of apartment blocks. |
 | Concussive Blast | Causes lighter injuries within 32 m. |
 | Shrapnel Blast | Causes heavier injuries within 20 m. |
+| Arty Barrage | Fires three volleys of four heavy shells. The first aims at the cursor, the rest spread up to 40 m around it. Off-map targets are skipped. |
+| Warthog Gun Run | Calls an A-10 for either faction. It uses its cannon even against armour. Air defences can engage it. |
 | Tactical Nuke | Launches Defilade’s native missile for an airburst over the target. |
 
-**Friendly fire applies to every power.** Concussive and Shrapnel can kill wounded soldiers. Once Defilade accepts a nuke request, closing the panel won’t recall it.
+**Friendly fire applies to every power.** Concussive and Shrapnel can kill wounded soldiers.
 
-The six conventional powers now explode on impact. Each missile or finned bomb takes 0.23 to 0.52 seconds to reach its target. Barrage launches its rounds 0.10 seconds apart.
+The first six powers explode on impact. Each missile or finned bomb takes 0.23 to 0.52 seconds to reach its target. The original five-hit Barrage launches its rounds 0.10 seconds apart.
 
 ![The six conventional projectiles and their flight times](docs/projectiles.png)
 

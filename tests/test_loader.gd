@@ -37,6 +37,20 @@ class MockArena extends RefCounted:
 	var buildings: Array = []
 
 
+class MockJet extends Node3D:
+	var team := -1
+	var aim := Vector3.INF
+	var heading := Vector3.ZERO
+
+	static func run_for(_game, _side, at):
+		return [at - Vector3.RIGHT * 950, Vector3.RIGHT]
+
+	func launch(_game, side, at, to, _seed):
+		team = side
+		aim = at
+		heading = (to - at).normalized()
+
+
 class Battle extends Node:
 	var _menu_in_match := true
 	var _menu_backdrop := false
@@ -47,6 +61,7 @@ class Battle extends Node:
 	var supply := Supply.new()
 	var net_game := Network.new()
 	var arena := MockArena.new()
+	var bombers := []
 	var fx := 0
 	var blasts := 0
 	var last_hit := Vector3.INF
@@ -67,6 +82,10 @@ class Battle extends Node:
 	func apply_blast(at, _team, _source, _lethal, _radius, _damage, _armour, _skip, _fling, _steel):
 		blasts += 1
 		last_hit = at
+
+	func retire_bomber(jet):
+		bombers.erase(jet)
+		jet.queue_free()
 
 	func call_nuke(team: int, at: Vector3, heading: Vector3, from: Vector3) -> bool:
 		if not supply.take_nuke(team):
@@ -229,7 +248,7 @@ func _run() -> void:
 	if panel.visible:
 		_fail("PowerPanel must start closed")
 
-	var expected := ["Precision", "Huge", "Barrage", "Mega", "Concussive", "Shrapnel", "Nuke"]
+	var expected := ["Precision", "Huge", "Barrage", "Mega", "Concussive", "Shrapnel", "Arty", "Warthog", "Nuke"]
 	for key in expected:
 		if not _find_named(panel, key) is Button:
 			_fail("PowerPanel is missing " + key)
@@ -268,6 +287,27 @@ func _run() -> void:
 	await create_timer(0.65).timeout
 	if _game.fx != 2 or _game.blasts != 2 or _game.nukes != 0 or not _game.last_hit.is_equal_approx(expected_target):
 		_fail("Rapid Huge Blasts missed hidden ground or were cooldown-gated")
+
+	# Stock Godot has no Defilade aircraft. Verify the unavailable path first,
+	# then supply an aircraft and exercise the same F7 button and world click.
+	await _push_mouse(_find_named(panel, "Warthog"))
+	await _push_world_click(inside)
+	if not _game.bombers.is_empty():
+		_fail("Unexpected aircraft without the native jet script")
+	mod_instance._warthog_script = MockJet
+	await _push_world_click(inside)
+	var aim := {"power": "Warthog", "at": expected_target, "team": _game.player_team}
+	mod_instance._deliver(aim, true)
+	mod_instance._detonate({"power": "Warthog", "at": Vector3(1120, 0, 0)})
+	if _game.bombers.size() != 1:
+		_fail("Expected exactly one gun run, ignoring visual-only and off-map calls")
+	else:
+		var jet = _game.bombers[0]
+		if jet.get_parent() != _game or jet.team != _game.player_team or not jet.aim.is_equal_approx(expected_target):
+			_fail("Gun run used the wrong owner, team or target")
+		if not jet.heading.is_equal_approx(Vector3.RIGHT):
+			_fail("Gun run did not follow the team's approach")
+		_game.retire_bomber(jet)
 
 	await _push_mouse(nuke)
 	await _push_world_click(inside)
@@ -312,6 +352,9 @@ func _run() -> void:
 	await _push_mouse(nuke)
 	session.clients[10] = true
 	await create_timer(0.35).timeout
+	mod_instance._detonate(aim)
+	if not _game.bombers.is_empty():
+		_fail("Online battle accepted a Warthog call")
 	if panel.visible or not _host.registered_quick_buttons.is_empty():
 		_fail("God Powers remained active in multiplayer")
 	var old_clicks := _game.passed_clicks
@@ -345,7 +388,7 @@ func _finish() -> void:
 	for child in root.get_children():
 		child.queue_free()
 	if _failure.is_empty():
-		print("PASS DefiladeSE menu, fog targeting, off-map clicks, native nuke, multiplayer handoff, reload and unload")
+		print("PASS DefiladeSE menu, fog targeting, off-map clicks, Warthog calls, native nuke, multiplayer handoff, reload and unload")
 		quit(0)
 	else:
 		print("FAIL " + _failure)

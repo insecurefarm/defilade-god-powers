@@ -130,10 +130,7 @@ func _power_button(column: VBoxContainer, key: String, spec: Dictionary) -> void
 	button.add_theme_stylebox_override("hover_pressed", active)
 	button.draw.connect(_draw_icon.bind(button, key, accent))
 	var range_label := Label.new()
-	match key:
-		"Barrage": range_label.text = "5 hits"
-		"Nuke": range_label.text = "Single"
-		_: range_label.text = "%d m" % int(spec.radius)
+	range_label.text = spec.label if spec.has("label") else "%d m" % int(spec.radius)
 	range_label.add_theme_font_size_override("font_size", 12)
 	range_label.add_theme_color_override("font_color", accent)
 	range_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -166,6 +163,12 @@ func _draw_icon(button: Button, key: String, ink: Color) -> void:
 				var p := c + Vector2(-8 + 5 * i, 4 + 2 * (i % 2))
 				button.draw_line(p, p + Vector2(6, -11), ink, 1.8, true)
 				button.draw_circle(p, 2.0, ink)
+		"Arty":
+			button.draw_line(c + Vector2(-10, 8), c + Vector2(-3, 2), ink, 2.0, true)
+			button.draw_line(c + Vector2(-6, 1), c + Vector2(9, -8), ink, 3.0, true)
+			button.draw_line(c + Vector2(6, -9), c + Vector2(9, -5), ink, 2.0, true)
+			button.draw_arc(c + Vector2(-1, 5), 3.8, 0, TAU, 20, ink, 2.0, true)
+			button.draw_circle(c + Vector2(-1, 5), 1.0, ink)
 		"Mega":
 			button.draw_circle(c, 4, ink)
 			button.draw_arc(c, 7, 0, TAU, 28, ink, 1.5, true)
@@ -177,6 +180,13 @@ func _draw_icon(button: Button, key: String, ink: Color) -> void:
 			for i in 3:
 				var a := PI / 2 + i * TAU / 3
 				button.draw_arc(c, 6.8, a - PI / 6, a + PI / 6, 12, ink, 6.0, true)
+		"Warthog":
+			button.draw_line(c + Vector2(-9, 0), c + Vector2(8, 0), ink, 3.0, true)
+			button.draw_circle(c + Vector2(8, 0), 1.6, ink)
+			button.draw_line(c + Vector2(2, -10), c + Vector2(2, 10), ink, 3.5, true)
+			button.draw_line(c + Vector2(-8, -5), c + Vector2(-8, 5), ink, 2.0, true)
+			for side in [-1, 1]:
+				button.draw_line(c + Vector2(-6, side * 3), c + Vector2(-2, side * 3), ink, 2.0, true)
 		"Concussive":
 			button.draw_circle(c, 2, ink)
 			for i in 2:
@@ -229,7 +239,7 @@ func select_power(key: String) -> void:
 	var tint := Color(_powers[key].color) if armed else MUTED
 	if not armed:
 		_hint.text = "Select a power"
-	elif key == "Nuke":
+	elif _powers[key].get("native", false):
 		_hint.text = "Click to call · Right-click to cancel"
 	elif _hold_to_fire:
 		_hint.text = "Hold to repeat · Right-click to stop"

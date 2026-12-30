@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Added **Arty Barrage** to F7. Three volleys of four native heavy shells spread up to 40 m around the target. Off-map rounds are skipped. The original five-hit Barrage is still available.
+- Added **Warthog Gun Run**. Both factions can call an A-10 for a cannon pass without changing regular airstrike orders.
+- Both new powers take one click per request, even in hold mode.
+
+Verified all nine powers in solo RTS on Defilade v0.1.283 with DefiladeSE v1.3.2. Both factions’ A-10s completed cannon passes without firing missiles.
+
 ## 0.5.0
 
 - Added six distinct missiles and finned bombs. Conventional blasts now trigger on impact. Barrage launches five rounds 0.10 seconds apart.

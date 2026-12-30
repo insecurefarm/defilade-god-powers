@@ -1,4 +1,4 @@
-GOD POWERS                                                     v0.5.0
+GOD POWERS                                                     v0.6.0
 Defilade  |  Single-player  |  Windows
 
 REQUIREMENTS
@@ -25,8 +25,8 @@ use Reload Mods in F9 or restart Defilade.
 Keep one activation line. If the file or mode is invalid, click is used.
 In hold mode, release the left button to stop firing. A Barrage is one
 five-shot salvo per activation. Increase repeat_ms if salvos overlap too
-much. Shots already launched will still land. Tactical Nuke always takes
-one click per request.
+much. Arty Barrage, Warthog Gun Run and Tactical Nuke always take one
+click per request. Disarming the cursor does not recall a strike.
 
 BLASTS
   Precision Blast     18 m    Localized impact and wall damage
@@ -35,6 +35,8 @@ BLASTS
   Mega Blast         135 m    Wide-area destruction
   Concussive Blast    32 m    Lighter injuries across a wider area
   Shrapnel Blast      20 m    Stronger injuries at closer range
+  Arty Barrage   12 shells    Three volleys of heavy artillery
+  Warthog Gun Run     A-10    One cannon pass over the selected point
   Tactical Nuke    Missile    Defilade's own nuclear strike
 
 The first six powers each have a distinct projectile. Precision, Barrage
@@ -44,7 +46,22 @@ rounds 0.10 seconds apart, skipping targets outside the battlefield.
 
 Aim at a roof or wall to strike a building. Huge and Mega can bring down
 houses and sections of apartment blocks. Concussive and Shrapnel can kill
-wounded units. All seven options can hit your own side.
+wounded units. All nine options can hit your own side.
+
+ARTILLERY AND AIR SUPPORT
+Arty Barrage drops four heavy shells per volley. The first aims at the
+cursor, then the rest spread up to 40 m around it. Shells aimed off the
+map are skipped. Defilade handles the flight, impact and blast damage.
+The original five-hit Barrage is still available separately.
+
+Warthog Gun Run calls in an A-10 for your team, regardless of faction.
+Click the centre of the target area. The pilot chooses an approach and
+strafes with the cannon, even if armour is present. Allow time for the
+aircraft to arrive. Zoom out to see the pass. Air defences can engage it.
+Regular airstrike orders are unchanged.
+
+Both powers use the game's own units and weapons from Defilade v0.1.283.
+If a required game script is missing, the affected power is unavailable.
 
 TACTICAL NUKE
 The native missile launches immediately, without a silo countdown. Its
@@ -68,7 +85,7 @@ INSTALL OR UPDATE
    updating, save your settings.cfg before replacing the old
    defilade_god_power folder. Restore your settings afterwards.
 3. Check that mods/defilade_god_power contains mod.json, main.gd, panel.gd,
-   missile.gd, structures.gd, settings.cfg and README.txt.
+   missile.gd, structures.gd, warthog.gd, settings.cfg and README.txt.
 4. Launch Defilade and check F9. Enable God Powers and keep the solo
    battle process set to Auto or One.
 

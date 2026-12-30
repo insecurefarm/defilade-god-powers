@@ -15,6 +15,7 @@ For targeting issues, mention fog of war, the selected power and whether the cur
 | [main.gd](mods/defilade_god_power/main.gd) | Power settings, input, solo checks, targeting and battle actions |
 | [panel.gd](mods/defilade_god_power/panel.gd) | Movable panel, selection, input hints and reticle |
 | [missile.gd](mods/defilade_god_power/missile.gd) | Conventional projectile models, flight and exhaust |
+| [warthog.gd](mods/defilade_god_power/warthog.gd) | Defilade strike jet subclass that selects the A-10 and cannon for this pass |
 | [settings.cfg](mods/defilade_god_power/settings.cfg) | Default controls, repeat interval and nuclear delivery |
 | [structures.gd](mods/defilade_god_power/structures.gd) | Roof and wall intersections, interior hits and building damage |
 | [mod.json](mods/defilade_god_power/mod.json) | DefiladeSE manifest, entry point and battle process |
@@ -39,7 +40,7 @@ $core = 'C:\Games\Defilade\mods\DefiladeSE\core'
 & $godot --headless --path . --script res://tests/test_loader.gd -- $core
 ```
 
-Each test should print `PASS`, return exit code 0 and produce no script errors. The loader test deliberately clicks outside the map, so two rejected-target warnings are expected.
+Each test should print `PASS`, return exit code 0 and produce no script errors. The loader test deliberately attempts off-map strikes and an unavailable gun run. Stock Godot lacks Defilade’s native jet and heavy shell scripts, so the tests use stand-ins. Confirm actual flight and impacts in the game.
 
 ## Build and try the mod
 
@@ -56,6 +57,7 @@ Install the ZIP using the [manual installation steps](README.md#install). For ga
 - **Targeting** — In Frontline, strike a point hidden by fog. Check that a target beyond the border is rejected and a roof inside the border is still hittable.
 - **Controls** — Press F7, drag the panel and fire twice in quick succession. Try hold mode and check that releasing the button stops new shots. Right-click to disarm and close the panel with ×.
 - **Battle actions** — Check that conventional blasts wait for impact and a barrage stops when the battle ends. Verify that Tactical Nuke launches once per click, even in hold mode, and preserves the original supply count.
+- **Artillery and air support** — Check that Arty Barrage fires three volleys of four shells on open ground away from the edge. For each faction, confirm an A-10 strafes the target with its cannon and pulls away. Check that holding the mouse button calls each power only once.
 - **Nuclear flight** — Try a large map at normal and wide zoom. Watch for a distant launch, no countdown and an airburst after the configured flight time. Check that another launch works after the burst. Try `flight_seconds=0` to check the original delivery.
 
 ## Before opening a pull request

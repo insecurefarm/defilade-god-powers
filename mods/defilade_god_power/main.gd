@@ -16,7 +16,7 @@ const POWERS := {
 	"Barrage": {
 		"title": "Barrage", "color": "f3d68a", "radius": 30.0, "lethal": 10.0, "breach": 5.5,
 		"damage": 320.0, "armour": 160.0, "fling": 1.2, "fx": 2.8, "flight": 0.23,
-		"tip": "Five hits, starting at the cursor and spreading around it."
+		"label": "5 hits", "tip": "Five hits, starting at the cursor and spreading around it."
 	},
 	"Mega": {
 		"title": "Mega Blast", "color": "ff8669", "radius": 135.0, "lethal": 50.0, "breach": 24.0,
@@ -33,15 +33,30 @@ const POWERS := {
 		"damage": 55.0, "armour": 0.0, "fling": 0.6, "fx": 1.55, "flight": 0.26,
 		"tip": "Shorter range, stronger injuries. Can kill wounded units."
 	},
+	"Arty": {
+		"title": "Arty Barrage", "color": "d2e68f", "label": "12 shells", "native": true,
+		"tip": "Call three volleys of heavy artillery around the target. One click per barrage."
+	},
+	"Warthog": {
+		"title": "Warthog Gun Run", "color": "8ae1ef", "label": "A-10", "native": true,
+		"tip": "Click once for an A-10 cannon pass. Zoom out to see the approach."
+	},
 	"Nuke": {
-		"title": "Tactical Nuke", "color": "ffce4c",
+		"title": "Tactical Nuke", "color": "ffce4c", "label": "Single", "native": true,
 		"tip": "Click once for a nuclear strike. Flight time is set in settings.cfg."
 	}
 }
 const BARRAGE_SPACING := 0.10
+const SHELL_SCRIPT := "res://scripts/weapons/heavy_artillery_shell.gd"
+const JET_SCRIPT := "res://scripts/vehicles/strike_jet.gd"
 const NUKE_SCRIPT := "res://scripts/weapons/nuke_strike.gd"
 const FOLLOW_UPS := [
 	Vector3(-16, 0, -9), Vector3(13, 0, 15), Vector3(-12, 0, 18), Vector3(19, 0, -12)
+]
+const ARTY_VOLLEYS := [
+	[Vector2.ZERO, Vector2(-24, 12), Vector2(22, 19), Vector2(10, -29)],
+	[Vector2(-18, -22), Vector2(36, 1), Vector2(-5, 32), Vector2(-38, -7)],
+	[Vector2(9, 5), Vector2(-8, -6), Vector2(29, -18), Vector2(-25, 30)]
 ]
 
 var _api
@@ -55,6 +70,8 @@ var _hold_to_fire := false
 var _repeat_ms := 150
 var _nuke_seconds := 7.0
 var _launch_distance := 220.0
+var _shell_script
+var _warthog_script
 var _nuke_script
 var _incoming
 var _next_shot_ms := 0
@@ -72,6 +89,10 @@ func _mod_init(api) -> void:
 		return
 	_structures = targeting.new()
 	_load_settings()
+	if ResourceLoader.exists(SHELL_SCRIPT):
+		_shell_script = load(SHELL_SCRIPT)
+	if ResourceLoader.exists(JET_SCRIPT):
+		_warthog_script = _api.load_script("warthog.gd")
 	if _nuke_seconds > 0.0 and ResourceLoader.exists(NUKE_SCRIPT):
 		var native = load(NUKE_SCRIPT)
 		if native != null and native.get_script_constant_map().get("Delivery", {}).has("MISSILE"):
@@ -145,7 +166,7 @@ func _repeat_fire() -> void:
 		return
 	if Time.get_ticks_msec() < _next_shot_ms or not _solo_controls:
 		return
-	if not _ui.panel.visible or _ui.selected.is_empty() or _ui.selected == "Nuke":
+	if not _ui.panel.visible or _ui.selected.is_empty() or POWERS[_ui.selected].get("native", false):
 		return
 	var pixel := get_viewport().get_mouse_position()
 	if _over_ui(pixel) or not _solo_match(_api.get_game()):
@@ -292,7 +313,7 @@ func _fire(power: String, pixel: Vector2, repeat := false) -> void:
 	if _api.in_battle("blast", ray):
 		# Normally the registered action handles both the model and damage.
 		# SoloSplit renders here while the battle process runs its own timer.
-		if _api.where() == "window" and power != "Nuke":
+		if _api.where() == "window" and not POWERS[power].get("native", false):
 			_deliver(ray, true)
 	elif not repeat:
 		_api.log_warn("DefiladeSE rejected %s at %s (%s)." % [power, ray.at, _api.where()])
@@ -356,19 +377,14 @@ func _deliver(values: Dictionary, visual_only: bool) -> void:
 	if not _valid_target(game, foot):
 		_target_warning(game, foot)
 		return
-	if power == "Nuke":
-		if visual_only:
-			return
-		var accepted := _call_nuke(game, foot, int(values.get("team", _api.get_player_team())))
-		var message := "Tactical nuke inbound." if accepted else "Defilade declined the nuclear strike. Check for an active strike."
-		if _api.where() != "battle":
-			_api.notify(message, "info" if accepted else "warn", 2.5)
-		_api.log_info("%s Target %s" % [message, foot])
+	var team := int(values.get("team", _api.get_player_team()))
+	if POWERS[power].get("native", false):
+		if not visual_only:
+			_call_support(game, power, foot, team)
 		return
 	if not visual_only and (not game.has_method("on_explosion") or not game.has_method("apply_blast")):
 		_api.log_warn("This version of Defilade does not expose both explosion methods.")
 		return
-	var team: int = values["team"]
 	_land(game, power, at, team, visual_only)
 	if power != "Barrage":
 		return
@@ -415,6 +431,69 @@ func _land(game, power: String, at: Vector3, team: int, visual_only: bool) -> vo
 	if not _valid_target(game, at):
 		return
 	_impact(game, power, at, team, hit)
+
+
+func _call_support(game, power: String, at: Vector3, team: int) -> void:
+	var accepted := false
+	var message: String = POWERS[power].title + " unavailable on this build."
+	match power:
+		"Arty":
+			if _shell_script != null and game.arena is Node3D:
+				_artillery(game, at, team)
+				accepted = true
+				message = "Artillery inbound."
+		"Warthog":
+			accepted = _gun_run(game, at, team)
+			if accepted:
+				message = "A-10 inbound for a gun run."
+		"Nuke":
+			accepted = _call_nuke(game, at, team)
+			message = "Tactical nuke inbound." if accepted else "Defilade declined the nuclear strike. Check for an active strike."
+	if _api.where() != "battle":
+		_api.notify(message, "info" if accepted else "warn", 2.5)
+	_api.log_info("%s Target %s" % [message, at])
+
+
+func _gun_run(game, target: Vector3, team: int) -> bool:
+	if _warthog_script == null or not game.get("bombers") is Array or not game.has_method("retire_bomber"):
+		return false
+	# A StrikeJet aims at the first point. Use the game's approach for this
+	# team to orient the pass, keeping the click fixed even near the map edge.
+	var lane: Array = _warthog_script.run_for(game, team, target)
+	var heading: Vector3 = lane[1]
+	var jet = _warthog_script.new()
+	jet.name = "GodPowersA10"
+	game.add_child(jet)
+	# Register with the game for air defence and normal retirement.
+	game.bombers.append(jet)
+	jet.launch(game, team, target, target + heading * 30.0, randi_range(1, 2147483646))
+	return true
+
+
+func _artillery(game, target: Vector3, team: int) -> void:
+	var battle := _battle_id
+	var arena = game.arena
+	# Rotate the pattern for each call, keeping the first hit on the cursor.
+	var angle := randf_range(0.0, TAU)
+	var approach := Vector3(40, 120, 0).rotated(Vector3.UP, angle)
+	for wave in ARTY_VOLLEYS.size():
+		if wave > 0:
+			await get_tree().create_timer(0.85, false).timeout
+		for index in ARTY_VOLLEYS[wave].size():
+			if index > 0:
+				await get_tree().create_timer(0.18, false).timeout
+			if battle != _battle_id or not _can_fire(game) or game != _api.get_game() \
+					or not is_instance_valid(arena) or game.arena != arena:
+				return
+			var offset: Vector2 = ARTY_VOLLEYS[wave][index]
+			var point := target + Vector3(offset.x, 0, offset.y).rotated(Vector3.UP, angle)
+			if not _valid_target(game, point):
+				continue
+			# Launch just the descending leg. Defilade applies its own pacing,
+			# collision, sound and damage. Aim one second ahead under gravity.
+			var shell = _shell_script.new()
+			arena.add_child(shell)
+			shell.launch(game, null, team, point + approach, -approach + Vector3.UP * 4.9)
 
 
 # Always use Defilade's nuclear effect. Only the newly created missile and

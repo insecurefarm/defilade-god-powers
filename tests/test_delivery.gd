@@ -45,6 +45,18 @@ class MockStrike:
 class MockFlight:
 	var t_fly := 24.0
 
+class MockShell extends Node3D:
+	static var launches: Array = []
+
+	func launch(_game, shooter, team: int, start: Vector3, velocity: Vector3) -> void:
+		# The final second of the trajectory, before the game's time scaling.
+		var landing := start + velocity + Vector3.DOWN * 4.9
+		launches.append({"team": team, "shooter": shooter, "landing": landing})
+
+class MockArtyArena extends Node3D:
+	var half := 150.0
+	var buildings: Array = []
+
 class DeferredStrike extends Node:
 	var t_release := 11.0
 	var released_at := -1.0
@@ -155,17 +167,75 @@ func test_controls(mod):
 	mod._next_shot_ms = 0
 	mod._repeat_fire()
 	check(requests.size() == 3 and mod._captured == 0, "release stops repeat fire")
-	mod._ui.select_power("Nuke")
-	mouse(mod, MOUSE_BUTTON_LEFT, true)
-	mod._next_shot_ms = 0
-	mod._repeat_fire()
-	mouse(mod, MOUSE_BUTTON_LEFT, false)
-	check(requests.count("Nuke") == 1, "nuke never repeats")
+	for power in ["Nuke", "Arty", "Warthog"]:
+		check(mod._ui.panel.find_child(power, true, false) is Button, power + " button available")
+		if not mod.POWERS.has(power):
+			continue
+		mod._ui.select_power(power)
+		mouse(mod, MOUSE_BUTTON_LEFT, true)
+		mod._next_shot_ms = 0
+		mod._repeat_fire()
+		mouse(mod, MOUSE_BUTTON_LEFT, false)
+		check(requests.count(power) == 1 and mod._ui._hint.text.begins_with("Click"),
+			power + " takes one click even in hold mode")
 	mouse(mod, MOUSE_BUTTON_RIGHT, true)
 	mouse(mod, MOUSE_BUTTON_RIGHT, false)
 	check(mod._ui.selected.is_empty(), "right click cancels targeting")
 	where_mode = "both"
 	mod.set_process_input(true)
+
+
+func test_artillery(mod):
+	var old_arena = arena
+	var test_arena := MockArtyArena.new()
+	root.add_child(test_arena)
+	arena = test_arena
+	mod._shell_script = MockShell
+	MockShell.launches.clear()
+	var target := Vector3(-12, 0, 15)
+	var request := {"power": "Arty", "at": target, "origin": Vector3.UP * 100.0, "team": 1}
+	mod._deliver(request, true)
+	check(MockShell.launches.is_empty(), "window-only artillery does not duplicate the salvo")
+	mod._detonate(request)
+	check(MockShell.launches.size() == 1 and MockShell.launches[0].landing.distance_to(target) < 0.001,
+		"first artillery shell aimed at cursor")
+	paused = true
+	await create_timer(0.3).timeout
+	check(MockShell.launches.size() == 1, "pause holds the remaining artillery")
+	paused = false
+	await create_timer(4.1).timeout
+	check(MockShell.launches.size() == 12, "artillery barrage launches twelve shells")
+	var footprint := []
+	for shot in MockShell.launches:
+		var landing: Vector3 = shot.landing
+		if absf(landing.y) < 0.001 and landing.distance_to(target) <= 40.0 and landing not in footprint:
+			footprint.append(landing)
+	check(footprint.size() == 12, "twelve distinct artillery targets within 40 m")
+	check(MockShell.launches.all(func(shot): return shot.team == 1 and shot.shooter == null),
+		"artillery keeps the player team without using a unit")
+
+	MockShell.launches.clear()
+	mod._deliver({"power": "Arty", "at": Vector3(140, 0, 140), "origin": Vector3.UP * 100.0, "team": 1}, false)
+	await create_timer(4.1).timeout
+	check(MockShell.launches.size() > 0 and MockShell.launches.size() < 12,
+		"off-map artillery offsets are skipped")
+	check(MockShell.launches.all(func(shot): return mod._valid_target(self, shot.landing)),
+		"every remaining shell is aimed inside the arena")
+
+	MockShell.launches.clear()
+	mod._detonate(request)
+	online = true
+	await create_timer(0.35).timeout
+	mod._detonate(request)
+	check(MockShell.launches.size() == 1, "no queued or new artillery after going online")
+	online = false
+	mod._sync_controls()
+	match_over = true
+	mod._detonate(request)
+	check(MockShell.launches.size() == 1, "artillery is blocked after match teardown")
+	match_over = false
+	arena = old_arena
+	test_arena.queue_free()
 
 
 func run():
@@ -181,6 +251,7 @@ func run():
 	mod._ui.select_power("Mega")
 	await process_frame
 	test_controls(mod)
+	await test_artillery(mod)
 	var center := root.get_visible_rect().size * 0.5
 	for power in ["Precision", "Huge", "Barrage", "Mega", "Concussive", "Shrapnel"]:
 		mod._fire(power, center)
